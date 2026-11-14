@@ -62,6 +62,8 @@
     <!-- Misc/Blowfish -->
     <ClCompile Include="$(ThisDir)\src\Misc\Blowfish\blowfish.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\Blowfish\Hooks.Blowfish.cpp" />
+    <!-- Perf -->
+    <ClCompile Include="$(ThisDir)\src\Perf\Perf.VoxelShadowMask.cpp" />
     <!-- Replay -->
     <ClCompile Include="$(ThisDir)\src\Replay\ReplayKeyframeState.Serialization.cpp" />
     <ClCompile Include="$(ThisDir)\src\Replay\ReplayControls.cpp" />

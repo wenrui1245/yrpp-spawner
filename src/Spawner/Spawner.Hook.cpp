@@ -19,6 +19,12 @@
 
 #include "NetHack.h"
 #include "Spawner.h"
+#include <Replay/ReplaySeek.h>
+#include <Replay/ReplaySystem.h>
+
+#include <HouseClass.h>
+#include <SessionClass.h>
+#include <BeaconManagerClass.h>
 #include <Utilities/Debug.h>
 #include <Utilities/Macro.h>
 
@@ -227,6 +233,7 @@ DEFINE_HOOK(0x48CE8A, SomeFunc_InterceptMainLoop, 0x5)
 {
 	//  Main loop.
 	Game::MainLoop();
+	ReplaySystem::Seek::SetRecordingSimulationInProgress(false);
 
 	// After loop.
 	if (Spawner::Enabled)
@@ -240,6 +247,7 @@ DEFINE_HOOK(0x52DAEF, Game_Start_ResetGlobal, 0x5)
 	Spawner::DoSave = false;
 	Spawner::NextAutoSaveFrame = -1;
 	Spawner::NextAutoSaveNumber = 0;
+	ReplaySystem::OnGameStartReset();
 	return 0;
 }
 

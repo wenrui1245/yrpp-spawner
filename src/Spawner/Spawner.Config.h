@@ -212,7 +212,7 @@ public:
 		, ReplayFileOut { "replay.yrrp" }
 		, ReplayFile { "" }
 		, ReplayShroudEnabled { false }
-		, ReplayFreeCamera { false }
+		, ReplayFreeCamera { true }
 		, ReplayShowSelections { true }
 		, ReplayPlaybackSpeed { 0 }
 		, ReplaySpectator { false }

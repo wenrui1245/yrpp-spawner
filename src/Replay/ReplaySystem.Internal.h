@@ -59,7 +59,7 @@ namespace ReplaySystem
 			bool TakenOver = false;
 
 			bool ShroudEnabled = false;
-			bool LockViewport = true;
+			bool LockViewport = false;
 			bool SelectUnits = true;
 			bool SpectatorView = false;
 			// Playback only; recording keeps this data unconditionally.

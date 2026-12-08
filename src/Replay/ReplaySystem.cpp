@@ -1119,7 +1119,7 @@ namespace ReplaySystem
 			const auto* pConfig = GetConfig();
 			ReplayState.ShroudEnabled = pConfig ? pConfig->ReplayShroudEnabled : false;
 			// The config's free-camera setting is the inverse of the viewport lock kept internally.
-			ReplayState.LockViewport = pConfig ? !pConfig->ReplayFreeCamera : true;
+			ReplayState.LockViewport = pConfig && !pConfig->ReplayFreeCamera;
 			ReplayState.SelectUnits = pConfig ? pConfig->ReplayShowSelections : true;
 
 			if (!ScenarioClass::Instance)
@@ -1183,7 +1183,7 @@ namespace ReplaySystem
 
 			ReplayState.ShroudEnabled = pConfig ? pConfig->ReplayShroudEnabled : false;
 			// The config's free-camera setting is the inverse of the viewport lock kept internally.
-			ReplayState.LockViewport = pConfig ? !pConfig->ReplayFreeCamera : true;
+			ReplayState.LockViewport = pConfig && !pConfig->ReplayFreeCamera;
 			ReplayState.SelectUnits = pConfig ? pConfig->ReplayShowSelections : true;
 			ReplayState.SpectatorView = ReplaySystem::IsSpectatorPlayback();
 			ReplayState.ShowChatAndBeacons = pConfig ? pConfig->ReplayShowChatAndBeacons : true;

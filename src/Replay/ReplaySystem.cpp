@@ -1240,6 +1240,13 @@ bool ReplaySystem::IsPlaybackActive()
 	return ReplayState.Playback;
 }
 
+bool ReplaySystem::UsesUpdatedStartingPositions()
+{
+	return !IsPlaybackRequested() || ReplayState.TakenOver
+		|| (ReplayState.HasPlaybackHeader
+			&& (ReplayState.PlaybackHeader.Flags & ReplayHeaderFlag_UpdatedStartingPositions) != 0u);
+}
+
 int ReplaySystem::GetViewPlayerIndex()
 {
 	return ResolveViewPlayerIndex();
@@ -1313,4 +1320,9 @@ void ReplaySystem::OnGameStartReset()
 	ReplayState.RecordingFinishedForSession = false;
 	ReplayState.TakenOver = false;
 	ReplayState.PlaybackPath[0] = '\0';
+}
+
+void ReplaySystem::OnGameExit()
+{
+	StopReplaySystem();
 }

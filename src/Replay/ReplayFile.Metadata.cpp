@@ -131,10 +131,9 @@ namespace Replay
 			header.SpawnMapSize = spawnMapSize;
 			header.RecordedGameSpeed = static_cast<uint32_t>(std::clamp(GameOptionsClass::Instance.GameSpeed, 0, MaxGameSpeedIndex));
 			header.RecordedUnixTime = static_cast<uint64_t>(time(nullptr));
-			// Both stamped by StopReplaySystem; a recording that dies with the process keeps these zeroed,
-			// which is how a reader recognizes it as incomplete.
+			// StopReplaySystem stamps the total and sets the clean shutdown bit.
 			header.TotalFrames = 0;
-			header.Flags = ReplayHeaderFlag_None;
+			header.Flags = ReplayHeaderFlag_UpdatedStartingPositions;
 			return header;
 		}
 	}

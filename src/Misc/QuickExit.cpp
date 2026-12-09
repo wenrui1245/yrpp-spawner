@@ -23,6 +23,7 @@
 #include <EventClass.h>
 #include <OwnerDraw.h>
 #include <Unsorted.h>
+#include <Replay/ReplaySystem.h>
 
 namespace
 {
@@ -52,7 +53,8 @@ DEFINE_HOOK(0x77786B, MainWindowProc_HandleRageQuit, 0x5)
 	if (!Main::GetConfig()->QuickExit || ExitState != QuickExitState::None)
 		return 0;
 
-	if (Game::IsActive && SessionClass::IsMultiplayer() && !Game::ScoreStuffLoad)
+	if (Game::IsActive && SessionClass::IsMultiplayer() && !Game::ScoreStuffLoad
+		&& !ReplaySystem::IsPlaybackRequested())
 	{
 		ExitState = QuickExitState::MultiplayerExitRequested;
 		return 0;
@@ -177,6 +179,7 @@ DEFINE_HOOK(0x6BE091, WinMain_AfterGameLoop_HandleQuickExit, 0x6)
 
 	// Normal completion may arrive with ExitState == None.
 	ExitState = QuickExitState::ReturningThroughWinMain;
+	ReplaySystem::OnGameExit();
 
 	// Return through the game entry point so shutdown hooks can archive the debug log.
 	R->EAX(0);
@@ -210,7 +213,10 @@ DEFINE_HOOK(0x48CEAA, MainGame_SkipUIReloadOnQuickExit, 0x5)
 	enum { ContinueShutdown = 0x48CEAF, ReturnFromMainGame = 0x48CFC6 };
 
 	if (ExitState == QuickExitState::ReadyToExit)
+	{
+		ReplaySystem::OnGameExit();
 		return ReturnFromMainGame;
+	}
 
 	// Execute the displaced relative call from its original target.
 	Game::ReloadUIResources();

@@ -90,7 +90,7 @@ the two questions are answered separately and independently.
 | 1040 | 4 | `RecordedGameSpeed` | 0–6; validated on load |
 | 1044 | 8 | `RecordedUnixTime` | `time()` at recording start |
 | 1052 | 4 | `TotalFrames` | last frame that carried a record |
-| 1056 | 4 | `Flags` | bit 0 = `CleanShutdown`; see below |
+| 1056 | 4 | `Flags` | bit 0 = `CleanShutdown`, bit 1 = `UpdatedStartingPositions` |
 | 1060 | 8 | `CheckpointArchiveOffset` | absolute offset of the [checkpoint archive](#optional-checkpoint-archive); 0 when there is none |
 | 1068 | 4 | `CheckpointArchiveSize` | archive bytes; 0 when there is none |
 | 1072 | 8 | `StatisticsOffset` | absolute offset of the [statistics section](#statistics); 0 when there is none |
@@ -107,9 +107,10 @@ uncompressed, with a plain seek.
 record now that each one records a hash (see [Frame records](#frame-records)), so the two are the
 same in practice. It is only ever used to show a duration.
 
-`Flags` bit 0 is set by `StopReplaySystem` when it stamps `TotalFrames`, so a recording that died
-with the process leaves both fields zero. That flag - not `TotalFrames > 0` - is what tells a
-truncated recording apart from one that was quit on frame 0.
+`StopReplaySystem` sets `CleanShutdown` when it stamps `TotalFrames`, preserving the other bits.
+The flag also identifies a complete recording that ended on frame 0.
+`UpdatedStartingPositions` selects the new cooperative and observer starting-position logic.
+Recordings made before the update play back with the earlier starting-position logic.
 
 `IsReplayHeaderValid` checks the magic, minimum header size, RNG cursors, object ID counter,
 embedded file size limits, and game speed. A larger `HeaderSize` is accepted and the surplus is
@@ -150,10 +151,8 @@ the disk and then reports a short stream. At most one second of play is lost, an
 Independent per-block compression bounded to the same one second of loss needs 16 KB blocks, which
 compress about 8% worse than the single stream because each block restarts the dictionary.
 
-`TotalFrames` and `Flags` are stamped together by `StopReplaySystem()`, which seeks back to
-`offsetof(ReplayHeader, TotalFrames)` just before the file is closed. A game that crashes or is killed never reaches that, so both
-stay 0 — the `CleanShutdown` flag is the only signal a reader has that the frame stream is
-complete.
+`StopReplaySystem()` updates `TotalFrames` and sets the `CleanShutdown` bit before closing the
+file. An interrupted recording keeps `CleanShutdown` clear, even when other header flags are set.
 
 ## Embedded spawn.ini
 

@@ -173,7 +173,7 @@ namespace Replay
 
 		this->Handle = CreateFileW(
 			Utf8ToWide(outputPath).c_str(),
-			GENERIC_WRITE,
+			GENERIC_READ | GENERIC_WRITE,
 			FILE_SHARE_READ,
 			nullptr,
 			OPEN_EXISTING,
@@ -561,20 +561,17 @@ namespace Replay
 		static_assert(offsetof(ReplayHeader, Flags) == offsetof(ReplayHeader, TotalFrames) + sizeof(uint32_t),
 			"TotalFrames and Flags are stamped in one write and have to stay adjacent");
 
-		const LONG headerOffset = static_cast<LONG>(offsetof(ReplayHeader, TotalFrames));
-		if (SetFilePointer(this->Handle, headerOffset, nullptr, FILE_BEGIN) == INVALID_SET_FILE_POINTER)
+		LARGE_INTEGER flagsOffset {};
+		flagsOffset.QuadPart = offsetof(ReplayHeader, Flags);
+		uint32_t flags = 0;
+		if (!SetFilePointerEx(this->Handle, flagsOffset, nullptr, FILE_BEGIN)
+			|| !ReadRawFromHandle(this->Handle, &flags, sizeof(flags)))
 			return false;
 
-		const uint32_t tail[2] = {
+		const uint32_t tail[] = {
 			static_cast<uint32_t>(std::max(0, lastWrittenFrame)),
-			ReplayHeaderFlag_CleanShutdown
+			flags | ReplayHeaderFlag_CleanShutdown
 		};
-
-		DWORD bytesWritten = 0;
-		const bool ok = WriteFile(this->Handle, tail, sizeof(tail), &bytesWritten, nullptr) != FALSE
-			&& bytesWritten == sizeof(tail);
-
-		SetFilePointer(this->Handle, 0, nullptr, FILE_END);
-		return ok;
+		return this->WriteAt(offsetof(ReplayHeader, TotalFrames), tail, sizeof(tail));
 	}
 }

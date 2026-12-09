@@ -32,7 +32,9 @@ namespace ReplaySystem
 	bool IsPlaybackActive();
 	bool IsRecordingActive();
 	bool IsSpectatorPlayback();
+	bool UsesUpdatedStartingPositions();
 	void OnGameStartReset();
+	void OnGameExit();
 	int GetViewPlayerIndex();
 	void ApplyPlaybackViewPlayer();
 	void ApplyPlaybackSpectator();

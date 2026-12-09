@@ -38,7 +38,8 @@ namespace Replay
 		ReplayHeaderFlag_None = 0u,
 		// Recording reached StopReplaySystem instead of dying with the process. Without it a
 		// reader cannot tell a crashed recording from one that was quit on frame 0.
-		ReplayHeaderFlag_CleanShutdown = 1u << 0
+		ReplayHeaderFlag_CleanShutdown = 1u << 0,
+		ReplayHeaderFlag_UpdatedStartingPositions = 1u << 1
 	};
 
 	// Which optional blocks follow a frame record's header, written and read in this order.

@@ -29,13 +29,12 @@
 #include <span>
 #include <vector>
 
+#include <Replay/ReplaySystem.h>
+
 DEFINE_HOOK(0x6BD7CB, WinMain_InitStartingPositionPatches, 0x5)
 {
 	if (Spawner::Enabled)
 	{
-		// Let observers use a camera start without reserving it for their house.
-		Patch::Apply_LJMP(0x5D69BF, 0x5D69D1); // MPGameModeClass::AssignStartingPositionsToHouse
-
 		// Skip negative starting points before using them as waypoint indices.
 		Patch::Apply_RAW(0x5D6C18, { // MPGameModeClass::StartingPositionsToHouseBaseCells
 			0x83, 0xFE, 0x00, // cmp esi, 0
@@ -44,6 +43,12 @@ DEFINE_HOOK(0x6BD7CB, WinMain_InitStartingPositionPatches, 0x5)
 	}
 
 	return 0;
+}
+
+// Let observers use a camera start without reserving it for their house.
+DEFINE_HOOK(0x5D69BF, MPGameMode_AssignStartingPositions_KeepObserverStartFree, 0x5)
+{
+	return Spawner::Enabled && ReplaySystem::UsesUpdatedStartingPositions() ? 0x5D69D1 : 0;
 }
 
 #pragma region Cooperative
@@ -381,7 +386,7 @@ namespace
 // Choose the original human or AI search in the waypoint-index path.
 DEFINE_HOOK(0x5C2D23, MPCooperative_AssignStartingPositionIndex_SelectRange, 0x5)
 {
-	if (!Spawner::Enabled)
+	if (!Spawner::Enabled || !ReplaySystem::UsesUpdatedStartingPositions())
 		return 0;
 
 	enum { SearchHumanStarts = 0x5C2D55, SearchAIStarts = 0x5C2D90 };
@@ -397,7 +402,7 @@ DEFINE_HOOK(0x5C2D23, MPCooperative_AssignStartingPositionIndex_SelectRange, 0x5
 // Choose the original human or AI search in the starting-cell path.
 DEFINE_HOOK(0x5C2E02, MPCooperative_AssignStartingPositionCell_SelectRange, 0x5)
 {
-	if (!Spawner::Enabled)
+	if (!Spawner::Enabled || !ReplaySystem::UsesUpdatedStartingPositions())
 		return 0;
 
 	enum { SearchHumanStarts = 0x5C2E39, SearchAIStarts = 0x5C2E9D };
@@ -413,7 +418,7 @@ DEFINE_HOOK(0x5C2E02, MPCooperative_AssignStartingPositionCell_SelectRange, 0x5)
 // Apply the fixed teams before the game looks for starts for the remaining houses.
 DEFINE_HOOK(0x5C2F04, MPCooperative_AssignBaseCells_AllyFixedStarts, 0x6)
 {
-	if (!Spawner::Enabled)
+	if (!Spawner::Enabled || !ReplaySystem::UsesUpdatedStartingPositions())
 		return 0;
 
 	LEA_STACK(const DynamicVectorClass<CellStruct>*, pWaypoints, STACK_OFFSET(0x2C, -0x18));
@@ -424,7 +429,7 @@ DEFINE_HOOK(0x5C2F04, MPCooperative_AssignBaseCells_AllyFixedStarts, 0x6)
 // Keep AI teammates and opposing AI apart during the stock alliance pass.
 DEFINE_HOOK(0x5C343C, MPCooperative_AllyTeams_SkipOpposingAI, 0x6)
 {
-	if (!Spawner::Enabled)
+	if (!Spawner::Enabled || !ReplaySystem::UsesUpdatedStartingPositions())
 		return 0;
 
 	enum { Continue = 0x0, NextHouse = 0x5C34A0 };
@@ -438,7 +443,7 @@ DEFINE_HOOK(0x5C343C, MPCooperative_AllyTeams_SkipOpposingAI, 0x6)
 // Keep fixed teams after the game adds its usual co-op alliances.
 DEFINE_HOOK(0x5C34D7, MPCooperative_AllyTeams_KeepFixedStarts, 0x5)
 {
-	if (!Spawner::Enabled)
+	if (!Spawner::Enabled || !ReplaySystem::UsesUpdatedStartingPositions())
 		return 0;
 
 	ApplyFixedCooperativeStartAlliances(std::ssize(ScenarioClass::Instance->HouseIndices));
@@ -448,7 +453,7 @@ DEFINE_HOOK(0x5C34D7, MPCooperative_AllyTeams_KeepFixedStarts, 0x5)
 // Skip observers so they do not take a starting position in co-op.
 DEFINE_HOOK(0x5C2F53, MPCooperative_AssignBaseCells_SkipObserver, 0x6)
 {
-	if (!Spawner::Enabled)
+	if (!Spawner::Enabled || !ReplaySystem::UsesUpdatedStartingPositions())
 		return 0;
 
 	enum { Continue = 0x0, NextHouse = 0x5C3078 };

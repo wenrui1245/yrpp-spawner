@@ -127,12 +127,13 @@ static std::vector<unsigned char> Noise(size_t size, uint32_t seed)
 	return bytes;
 }
 
-static void WriteStreamOnly(const std::filesystem::path& path)
+static void WriteStreamOnly(const std::filesystem::path& path, uint32_t flags = Replay::ReplayHeaderFlag_None)
 {
 	Replay::ReplayHeader header {};
 	header.Magic = Replay::ReplayMagic;
 	header.Version = Replay::ReplayVersion;
 	header.HeaderSize = sizeof(header);
+	header.Flags = flags;
 	{
 		std::ofstream output(path, std::ios::binary | std::ios::trunc);
 		output.write(reinterpret_cast<const char*>(&header), sizeof(header));
@@ -144,7 +145,10 @@ static void TestFile(const std::filesystem::path& directory, bool checkpoints)
 	const auto path = directory / (checkpoints ? "embedded.yrrp" : "no-saves.yrrp");
 	// Enough data to exercise buffering and decompressor read-ahead.
 	const auto events = Noise(512 * 1024, 17);
-	WriteStreamOnly(path);
+	const uint32_t headerFlags = checkpoints
+		? Replay::ReplayHeaderFlag_UpdatedStartingPositions
+		: Replay::ReplayHeaderFlag_None;
+	WriteStreamOnly(path, headerFlags);
 
 	// Three staged saves, the middle one missing its sidecar: it is left out and the others still written.
 	std::vector<Replay::CheckpointSource> sources;
@@ -176,6 +180,10 @@ static void TestFile(const std::filesystem::path& directory, bool checkpoints)
 		assert(file.WriteCheckpointArchive(sources, Replay::MaxRecordedCheckpointBytes, Replay::RecordedCheckpointProbes) == 2);
 	assert(file.StampCleanShutdown(12345));
 	file.Close();
+	Replay::ReplayHeader header {};
+	assert(Replay::ReadReplayHeaderFromPath(path.string().c_str(), header));
+	assert(header.TotalFrames == 12345);
+	assert(header.Flags == (headerFlags | Replay::ReplayHeaderFlag_CleanShutdown));
 	Replay::ReplayOpenFailure failure;
 	assert(file.OpenPlayback(path.string().c_str(), failure));
 	std::vector<unsigned char> decoded(events.size());

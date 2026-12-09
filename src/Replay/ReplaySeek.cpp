@@ -90,6 +90,7 @@ namespace ReplaySystem
 				bool LoadPending = false;
 				int PendingLoadFrame = -1;
 				bool LoadInProgress = false;
+				bool SaveInProgress = false;
 
 				int FramesSinceRender = 0;
 				// What playback was doing before the seek, restored when it lands.
@@ -267,7 +268,10 @@ namespace ReplaySystem
 				wchar_t description[64] = { 0 };
 				swprintf_s(description, L"Replay keyframe %d", frame);
 
-				if (!ScenarioClass::SaveGame(fileName, description))
+				State.SaveInProgress = true;
+				const bool saved = ScenarioClass::SaveGame(fileName, description);
+				State.SaveInProgress = false;
+				if (!saved)
 				{
 					Debug::Log("[Replay] Failed to write the keyframe for frame %d.\n", frame);
 					return false;
@@ -654,6 +658,11 @@ namespace ReplaySystem
 		bool IsLoadInProgress()
 		{
 			return State.LoadInProgress;
+		}
+
+		bool IsSaveInProgress()
+		{
+			return State.SaveInProgress;
 		}
 
 		void OnPlaybackStarted()

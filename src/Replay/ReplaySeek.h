@@ -83,6 +83,7 @@ namespace ReplaySystem
 		// True while a keyframe load is running, so the scenario-start hooks leave the in-flight
 		// playback alone instead of reopening the replay from the beginning.
 		bool IsLoadInProgress();
+		bool IsSaveInProgress();
 
 	}
 }

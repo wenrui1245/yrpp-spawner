@@ -32,6 +32,7 @@
 #include <Utilities/Macro.h>
 
 #include <EventClass.h>
+#include <GScreenClass.h>
 #include <HouseClass.h>
 #include <ProgressScreenClass.h>
 #include <ScenarioClass.h>
@@ -600,14 +601,12 @@ DEFINE_HOOK(0x55D8F2, MainLoop_SkipRenderWhileSeeking, 0x5)
 	if (!ReplaySystem::Seek::IsSeeking())
 		return 0;
 
-	if (ReplaySystem::Seek::ShouldSkipRenderThisFrame())
-	{
-		ReplaySystem::Seek::CountRenderedFrame();
-		return SkipRender;
-	}
-
+	const bool skip = ReplaySystem::Seek::ShouldSkipRenderThisFrame();
 	ReplaySystem::Seek::CountRenderedFrame();
-	return 0;
+	if (!skip)
+		R->ECX<GScreenClass*>()->Render();
+
+	return SkipRender;
 }
 
 #pragma endregion Playback controls overlay

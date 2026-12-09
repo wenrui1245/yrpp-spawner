@@ -1,5 +1,7 @@
 #include <Utilities/Macro.h>
 #include <Utilities/Debug.h>
+#include <Replay/ReplaySeek.h>
+#include <Replay/ReplaySystem.h>
 #include <Spawner/Spawner.h>
 #include <WWMessageBox.h>
 
@@ -16,14 +18,28 @@ static bool __fastcall RejectLoadGame(const char*)
 	return false;
 }
 
+DEFINE_HOOK(0x67CEF0, ScenarioClass_SaveGame_RejectDisabled, 0x6)
+{
+	return Spawner::IsDisableSaveLoadEnabled() && !ReplaySystem::Seek::IsSaveInProgress()
+		? GET_OFFSET(RejectSaveGame)
+		: 0;
+}
+
+DEFINE_HOOK(0x67E440, ScenarioClass_LoadGame_RejectDisabled, 0x6)
+{
+	return Spawner::IsDisableSaveLoadEnabled() && !ReplaySystem::Seek::IsLoadInProgress()
+		? GET_OFFSET(RejectLoadGame)
+		: 0;
+}
+
 DEFINE_HOOK(0x6BD7CB, WinMain_InitDisableSaveLoad, 0x5)
 {
 	if (Spawner::IsDisableSaveLoadEnabled())
 	{
-		Patch::Apply_LJMP(0x67CEF0, GET_OFFSET(RejectSaveGame)); // Return false without entering the save routine.
-		Patch::Apply_LJMP(0x67E440, GET_OFFSET(RejectLoadGame)); // Return false without entering the load routine.
 		Patch::Apply_LJMP(0x55DBCD, 0x55DC99);                   // Skip the initial save, including the Phobos autosave hook.
-		Patch::Apply_TYPED(0x83D560, { (DWORD)std::rand() });    // Invalidate the save game magic.
+		// A replay may need to load a checkpoint made by the recording game.
+		if (!ReplaySystem::IsPlaybackRequested())
+			Patch::Apply_TYPED(0x83D560, { (DWORD)std::rand() });
 	}
 
 	return 0;

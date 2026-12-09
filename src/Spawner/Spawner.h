@@ -53,7 +53,7 @@ public:
 	static bool IsDisableSaveLoadEnabled()
 	{
 		const auto pConfig = GetConfig();
-		return Enabled && !pConfig->LoadSaveGame && (pConfig->DisableSaveLoad);
+		return Enabled && pConfig && pConfig->DisableSaveLoad && !pConfig->LoadSaveGame;
 	}
 
 private:

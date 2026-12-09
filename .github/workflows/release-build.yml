@@ -42,7 +42,7 @@ jobs:
       - name: Checkout YRpp
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          repository: Phobos-developers/YRpp
+          repository: wenrui1245/YRpp-Mix
           ref: ${{ steps.revisions.outputs.yrpp }}
           path: YRpp
           fetch-depth: 1

@@ -48,6 +48,7 @@
     <ClCompile Include="$(ThisDir)\src\Misc\Bugfixes.TypeSelect.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\CopyProtection.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\DisableEdgeScrolling.cpp" />
+    <ClCompile Include="$(ThisDir)\src\Misc\DisableSaveLoad.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\GameSpeed.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\InGameChat.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\MPDebug.cpp" />
@@ -65,6 +66,7 @@
     <ClCompile Include="$(ThisDir)\src\Misc\Blowfish\blowfish.cpp" />
     <ClCompile Include="$(ThisDir)\src\Misc\Blowfish\Hooks.Blowfish.cpp" />
     <!-- Perf -->
+    <ClCompile Include="$(ThisDir)\src\Perf\Perf.CellShadow.cpp" />
     <ClCompile Include="$(ThisDir)\src\Perf\Perf.VoxelShadowMask.cpp" />
     <!-- Replay -->
     <ClCompile Include="$(ThisDir)\src\Replay\ReplayKeyframeState.Serialization.cpp" />
@@ -106,8 +108,10 @@
     <ClCompile Include="$(ThisDir)\src\Spawner\Spawner.Config.cpp" />
     <ClCompile Include="$(ThisDir)\src\Spawner\Spawner.cpp" />
     <ClCompile Include="$(ThisDir)\src\Spawner\Spawner.Hook.cpp" />
+    <ClCompile Include="$(ThisDir)\src\Spawner\Spawner.Hook.StartingPositions.cpp" />
     <ClCompile Include="$(ThisDir)\src\Spawner\Statistics.cpp" />
     <!-- UI -->
+    <ClCompile Include="$(ThisDir)\src\UI\Hooks.Cooperative.cpp" />
     <ClCompile Include="$(ThisDir)\src\UI\Hooks.DialogsEscape.cpp" />
     <ClCompile Include="$(ThisDir)\src\UI\Hooks.SaveButton.cpp" />
     <!-- Utilities -->

@@ -3,4 +3,4 @@
 	url = https://github.com/wenrui1245/YRpp-Mix.git
 [submodule "Private"]
 	path = Private
-	url = git@github.com:CnCNet/yrpp-spawner-private.git
+	url = https://github.com/CnCNet/yrpp-spawner-private.git

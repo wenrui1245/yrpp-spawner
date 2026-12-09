@@ -106,6 +106,7 @@ public:
 	int AutoSaveInterval;
 	int NextAutoSaveNumber;
 	bool ShowMPSaveGameButton;
+	bool DisableSaveLoad;
 
 	// Replay Options
 	bool EnableReplayRecording;
@@ -139,6 +140,7 @@ public:
 	int  Tournament;
 	DWORD WOLGameID;
 	char ScenarioName[260];
+	char MapID[260];
 	char MapHash[0xff];
 	wchar_t UIMapName[45];
 	bool ReadMissionSection;
@@ -214,6 +216,8 @@ public:
 		, AutoSaveInterval { 7200 }
 		, NextAutoSaveNumber { 0 }
 		, ShowMPSaveGameButton { true }
+		, DisableSaveLoad { false }
+		// Replay Options
 		, EnableReplayRecording { false }
 		, ReplayFileOut { "replay.yrrp" }
 		, ReplayFile { "" }
@@ -235,6 +239,7 @@ public:
 		, Tournament { 0 }
 		, WOLGameID { 0xDEADBEEF }
 		, ScenarioName { "spawnmap.ini" }
+		, MapID { "" }
 		, MapHash { "" }
 		, UIMapName { L"" }
 		, ReadMissionSection { false }
@@ -301,4 +306,5 @@ public:
 	{ }
 
 	void LoadFromINIFile(CCINIClass* pINI);
+	bool GetMapNameFromMapID(char* pBuffer, std::size_t bufferSize) const;
 };

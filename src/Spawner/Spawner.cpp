@@ -22,6 +22,8 @@
 #include "NetHack.h"
 #include "ProtocolZero.h"
 #include "ProtocolZero.LatencyLevel.h"
+#include "FastRetransmit.h"
+#include "PacketRedundancy.h"
 #include <Replay/ReplaySystem.h>
 #include <Utilities/Debug.h>
 #include <Utilities/DumperTypes.h>
@@ -459,6 +461,14 @@ void Spawner::InitNetwork()
 	Game::Network::GameStockKeepingUnit = 0x2901;
 
 	ProtocolZero::Enable = !isReplayPlayback && (pSpawnerConfig->Protocol == 0);
+
+	FastRetransmit::Enabled = !isReplayPlayback && pSpawnerConfig->FastRetransmit;
+	FastRetransmit::Backoff = pSpawnerConfig->RetransmitBackoff;
+	PacketRedundancy::Enabled = !isReplayPlayback && pSpawnerConfig->PacketRedundancy;
+	PacketRedundancy::Copies = PacketRedundancy::ClampCopies(pSpawnerConfig->RedundancyCopies);
+	PacketRedundancy::Adaptive = pSpawnerConfig->AdaptiveRedundancy;
+	FastRetransmit::Reset();
+	PacketRedundancy::Reset();
 	if (ProtocolZero::Enable)
 	{
 		Game::Network::FrameSendRate = 2;

@@ -51,8 +51,8 @@ DEFINE_HOOK(0x5368B0, TypeSelectCommandClass_Process_RememberKey, 0x7)
 {
 	GET_STACK(const int, input, 0x4);
 
-	if (!(input & static_cast<int>(WWKey::Release)))
-		TypeSelectFix::Key = static_cast<BYTE>(input & 0xFF);
+	TypeSelectFix::Key = input & static_cast<int>(WWKey::Release) ? 0 : static_cast<BYTE>(input & 0xFF);
+	TypeSelectFix::UpFrames = 0;
 
 	return 0;
 }
@@ -65,11 +65,15 @@ DEFINE_HOOK(0x55D897, MainLoop_ClearStuckTypeSelect, 0x8)
 
 	if (!Unsorted::TypeSelecting || !Key)
 	{
+		Key = 0;
 		UpFrames = 0;
 		return 0;
 	}
 
 	const auto pKeyboard = WWKeyboardClass::Instance;
+	if (!pKeyboard)
+		return 0;
+
 	const bool inputQueued = pKeyboard->Head != pKeyboard->Tail;
 	const bool keyHeld = pKeyboard->Down(Key);
 
@@ -84,6 +88,7 @@ DEFINE_HOOK(0x55D897, MainLoop_ClearStuckTypeSelect, 0x8)
 		Unsorted::TypeSelecting = false;
 		UpFrames = 0;
 		Debug::Log("Type select: key 0x%02X is up but its release never arrived; cleared the stuck type select mode.\n", Key);
+		Key = 0;
 	}
 
 	return 0;

@@ -50,11 +50,10 @@ public:
 	// Gentle retransmit backoff. Requires both FastRetransmit and
 	// RetransmitBackoff to be enabled before it changes retransmit decisions.
 	static bool Backoff;
-	static const int BackoffStepHalves = 1; // +1/2 of base per prior retry
-	static const int BackoffCap = 4;        // max prior-retries counted (up to 3x base)
+	static constexpr int BackoffCap = 4; // +50% of the base per prior retry, up to 3x.
 
 	static void Reset();
-	static void SampleRTT(const ConnectionClass* connection, int delayTicks, int sendCount);
+	static void SampleRTT(const ConnectionClass* connection, unsigned int delay, int sendCount);
 	static int EffectiveRTO();
 	static int InitializedPeers();
 	static int ActivePeers();

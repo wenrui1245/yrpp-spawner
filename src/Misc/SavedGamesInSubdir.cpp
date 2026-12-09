@@ -26,9 +26,11 @@
 #include <GameOptionsClass.h>
 #include <HouseClass.h>
 #include <LoadOptionsClass.h>
+#include <Replay/ReplaySystem.h>
 
 #include <filesystem>
 #include <optional>
+#include <utility>
 
 namespace SavedGames
 {
@@ -201,6 +203,10 @@ namespace SavedGames
 
 	inline std::optional<int> LoadedGameSpeed = std::nullopt;
 
+	constexpr bool IsValidGameSpeed(int speed)
+	{
+		return speed >= 0 && speed <= 6;
+	}
 
 	template<typename T> requires std::is_trivially_copyable_v<T>
 	bool WriteToStorage(IStorage* pStorage)
@@ -308,7 +314,7 @@ DEFINE_HOOK(0x67D2E3, SaveGame_AdditionalInfoForClient, 0x6)
 		if (SessionClass::IsCampaign() && Spawner::GetConfig()->CustomMissionID)
 			WriteToStorage<CustomMissionID>(pStorage);
 
-		if (SessionClass::IsSingleplayer())
+		if (SessionClass::IsSingleplayer() && !ReplaySystem::IsPlaybackRequested())
 			WriteToStorage<GameSpeed>(pStorage);
 	}
 
@@ -318,17 +324,15 @@ DEFINE_HOOK(0x67D2E3, SaveGame_AdditionalInfoForClient, 0x6)
 // Read : Au debut
 DEFINE_HOOK(0x67E4DC, LoadGame_AdditionalInfoForClient, 0x7)
 {
+	using namespace SavedGames;
+	LoadedGameSpeed.reset();
 	if (!Spawner::Enabled)
 		return 0;
 
 	LEA_STACK(const wchar_t*, filename, STACK_OFFSET(0x518, -0x4F4));
 	IStoragePtr pStorage = nullptr;
-	using namespace SavedGames;
-
-	LoadedGameSpeed.reset();
-
 	if (SUCCEEDED(StgOpenStorage(filename, NULL,
-		STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+		STGM_READ | STGM_SHARE_EXCLUSIVE,
 		0, 0, &pStorage)
 	))
 	{
@@ -344,14 +348,10 @@ DEFINE_HOOK(0x67E4DC, LoadGame_AdditionalInfoForClient, 0x7)
 			Spawner::GetConfig()->CustomMissionID = 0;
 		}
 
-		if (auto speed = ReadFromStorage<GameSpeed>(pStorage))
+		if (const auto speed = ReadFromStorage<GameSpeed>(pStorage); speed && IsValidGameSpeed(speed->Value))
 		{
-			int value = speed->Value;
-			if (value >= 0 && value <= 6)
-			{
-				Debug::Log("sav file GameSpeed = %d\n", value);
-				LoadedGameSpeed = value;
-			}
+			Debug::Log("sav file GameSpeed = %d\n", speed->Value);
+			LoadedGameSpeed = speed->Value;
 		}
 	}
 
@@ -360,27 +360,21 @@ DEFINE_HOOK(0x67E4DC, LoadGame_AdditionalInfoForClient, 0x7)
 
 DEFINE_HOOK(0x67E6DA, LoadGame_AfterInit_RestoreGameSpeed, 0x6)
 {
-	if (!Spawner::Enabled)
+	using namespace SavedGames;
+	const auto savedSpeed = std::exchange(LoadedGameSpeed, std::nullopt);
+	if (!Spawner::Enabled || ReplaySystem::IsPlaybackRequested()
+		|| !(SessionClass::IsSkirmish() || (SessionClass::IsCampaign() && Game::SpeedControl)))
 		return 0;
 
-	if (SavedGames::LoadedGameSpeed.has_value())
+	// Legacy skirmish saves carry the lobby speed in GameModeOptionsClass.
+	if (savedSpeed || SessionClass::IsSkirmish())
 	{
-		const int speed = *SavedGames::LoadedGameSpeed;
-		SavedGames::LoadedGameSpeed.reset();
-
-		if (SessionClass::IsSkirmish() || (SessionClass::IsCampaign() && Main::GetConfig()->SpeedControl))
+		const int speed = savedSpeed.value_or(GameModeOptionsClass::Instance.GameSpeed);
+		if (IsValidGameSpeed(speed))
 		{
 			GameOptionsClass::Instance.GameSpeed = speed;
 			GameModeOptionsClass::Instance.GameSpeed = speed;
 		}
-	}
-	else if (SessionClass::IsSkirmish())
-	{
-		// Legacy Skirmish saves without a GameSpeed stream still store
-		// the initial lobby GameSpeed in GameModeOptionsClass::Instance.
-		const int speed = GameModeOptionsClass::Instance.GameSpeed;
-		if (speed >= 0 && speed <= 6)
-			GameOptionsClass::Instance.GameSpeed = speed;
 	}
 
 	return 0;

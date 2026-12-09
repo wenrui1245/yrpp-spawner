@@ -45,28 +45,24 @@ int WINAPI NetHack::SendTo(
 
 	// validate index
 	if (index >= 8 || index < 0)
-		return -1;
+	{
+		WSASetLastError(WSAEADDRNOTAVAIL);
+		return SOCKET_ERROR;
+	}
 
 	const auto player = ListAddress::Array[index];
-	sockaddr_in tempDest;
+	sockaddr_in tempDest {};
 	tempDest.sin_family = AF_INET;
 	tempDest.sin_port = player.Port;
 	tempDest.sin_addr.S_un.S_addr = player.Ip;
 
-	const int copies = PacketRedundancy::CopiesFor(buf, len, index);
-
-	int ret = Tunnel::SendTo(sockfd, buf, len, flags, &tempDest, addrlen);
-	const int firstError = ret == SOCKET_ERROR ? WSAGetLastError() : 0;
-	for (int i = 1; i < copies; ++i)
-	{
-		const int extra = Tunnel::SendTo(sockfd, buf, len, flags, &tempDest, addrlen);
-		PacketRedundancy::NoteExtraSend(extra);
-		if (ret == SOCKET_ERROR && extra != SOCKET_ERROR)
-			ret = extra;
-	}
-	// Preserve the first socket error if every copy failed.
+	const int ret = Tunnel::SendTo(sockfd, buf, len, flags, &tempDest, addrlen);
 	if (ret == SOCKET_ERROR)
-		WSASetLastError(firstError);
+		return ret;
+
+	const int copies = PacketRedundancy::CopiesFor(buf, len, index);
+	for (int i = 1; i < copies; ++i)
+		PacketRedundancy::NoteExtraSend(Tunnel::SendTo(sockfd, buf, len, flags, &tempDest, addrlen));
 	return ret;
 }
 

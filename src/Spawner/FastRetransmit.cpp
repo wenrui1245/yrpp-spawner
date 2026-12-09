@@ -28,7 +28,10 @@
 #include <IPXConnClass.h>
 #include <Utilities/Debug.h>
 
-bool FastRetransmit::Enabled = true;
+#include <algorithm>
+#include <climits>
+
+bool FastRetransmit::Enabled = false;
 bool FastRetransmit::Backoff = true;
 
 namespace
@@ -36,6 +39,7 @@ namespace
 	struct PeerEstimator
 	{
 		const ConnectionClass* connection;
+		int connectionID;
 		bool initialized;
 		int srtt;
 		int rttvar;
@@ -44,6 +48,7 @@ namespace
 	};
 
 	PeerEstimator Peers[FastRetransmit::MaxPeers] = {};
+	int LastLoggedRetryDelta = -1;
 
 	int ClampTicks(int value)
 	{
@@ -69,35 +74,33 @@ namespace
 
 	// Only live private connections participate in the shared retry timer.
 	// Discard departed peers so their frozen RTO cannot dominate the maximum.
-	bool IsLiveConnection(const ConnectionClass* connection)
-	{
-		if (!connection)
-			return false;
-
-		int nconn = static_cast<int>(IPXManagerClass::Instance.NumConnections);
-		const int arraySize = sizeof(IPXManagerClass::Instance.Connection) / sizeof(IPXManagerClass::Instance.Connection[0]);
-		if (nconn > arraySize) nconn = arraySize;
-
-		for (int i = 0; i < nconn; ++i)
-			if (IPXManagerClass::Instance.Connection[i] == connection)
-				return true;
-		return false;
-	}
-
-	void PruneDeadSlots()
-	{
-		for (int i = 0; i < FastRetransmit::MaxPeers; ++i)
-			if (Peers[i].connection && !IsLiveConnection(Peers[i].connection))
-				Peers[i] = PeerEstimator{};
-	}
-
-	// Finds this connection's estimator slot, allocating a free one or evicting
-	// slot 0 if all MaxPeers slots are already in use.
-	PeerEstimator* FindSlot(const ConnectionClass* connection)
+	const IPXConnClass* FindLiveConnection(const ConnectionClass* connection)
 	{
 		if (!connection)
 			return nullptr;
 
+		const int nconn = ActiveConnectionCount();
+		for (int i = 0; i < nconn; ++i)
+		{
+			const auto* active = IPXManagerClass::Instance.Connection[i];
+			if (active == connection)
+				return active;
+		}
+		return nullptr;
+	}
+
+	void PruneDeadSlots()
+	{
+		for (auto& peer : Peers)
+		{
+			const auto* active = FindLiveConnection(peer.connection);
+			if (!active || active->ID != peer.connectionID)
+				peer = {};
+		}
+	}
+
+	PeerEstimator* FindSlot(const IPXConnClass* connection)
+	{
 		PeerEstimator* freeSlot = nullptr;
 		for (int i = 0; i < FastRetransmit::MaxPeers; ++i)
 		{
@@ -108,22 +111,24 @@ namespace
 		}
 
 		if (!freeSlot)
-			freeSlot = &Peers[0];
+			return nullptr;
 
 		*freeSlot = PeerEstimator{};
 		freeSlot->connection = connection;
+		freeSlot->connectionID = connection->ID;
 		return freeSlot;
 	}
 }
 
 void FastRetransmit::Reset()
 {
+	LastLoggedRetryDelta = -1;
 	for (int i = 0; i < MaxPeers; ++i)
 		Peers[i] = PeerEstimator{};
 }
 
 // Feeds one clean (non-retransmitted) RTT sample into that peer's smoothed estimate.
-void FastRetransmit::SampleRTT(const ConnectionClass* connection, int delayTicks, int sendCount)
+void FastRetransmit::SampleRTT(const ConnectionClass* connection, unsigned int delay, int sendCount)
 {
 	if (!Enabled)
 		return;
@@ -131,13 +136,15 @@ void FastRetransmit::SampleRTT(const ConnectionClass* connection, int delayTicks
 	// Karn: ignore RTT measurements for retransmitted packets.
 	if (sendCount != 1)
 		return;
-	if (delayTicks < 0 || delayTicks > MaxTicks)
+	if (delay > MaxTicks)
 		return;
-	if (!IsLiveConnection(connection))
+	const auto* active = FindLiveConnection(connection);
+	if (!active)
 		return;
 
+	const int delayTicks = static_cast<int>(delay);
 	PruneDeadSlots();
-	PeerEstimator* peer = FindSlot(connection);
+	PeerEstimator* peer = FindSlot(active);
 	if (!peer)
 		return;
 
@@ -219,9 +226,9 @@ DEFINE_HOOK(0x48C436, ConnectionClass_ServiceSendQueue_RTTSample, 0x8)
 	{
 		GET(const ConnectionClass*, conn, EDI);
 		GET(const SendQueueType*, entry, EBX);
-		GET(int, now, EBP);
+		GET(unsigned int, now, EBP);
 
-		FastRetransmit::SampleRTT(conn, now - entry->FirstTime, entry->SendCount);
+		FastRetransmit::SampleRTT(conn, now - static_cast<unsigned int>(entry->FirstTime), entry->SendCount);
 	}
 	return 0;
 }
@@ -233,6 +240,10 @@ DEFINE_HOOK(0x540C60, IPXManagerClass_SetTiming_FastRetransmit, 0x8)
 	if (!FastRetransmit::Enabled)
 		return 0;
 
+	GET_STACK(bool, setGlobalTiming, 0x10);
+	if (setGlobalTiming)
+		return 0;
+
 	int retryDelta = FastRetransmit::EffectiveRTO();
 	if (retryDelta <= 0)
 		return 0;
@@ -242,10 +253,9 @@ DEFINE_HOOK(0x540C60, IPXManagerClass_SetTiming_FastRetransmit, 0x8)
 	{
 		R->Stack<int>(0x4, retryDelta);
 
-		static int lastLogged = -1;
-		if (retryDelta != lastLogged)
+		if (retryDelta != LastLoggedRetryDelta)
 		{
-			lastLogged = retryDelta;
+			LastLoggedRetryDelta = retryDelta;
 			Debug::Log("[FastRetransmit] RetryDelta %d -> %d ticks (peers=%d/%d clean=%d)\n",
 				original, retryDelta,
 				FastRetransmit::InitializedPeers(), FastRetransmit::ActivePeers(), FastRetransmit::CleanSamples());
@@ -261,40 +271,29 @@ DEFINE_HOOK(0x48C4AE, ConnectionClass_ServiceSendQueue_Backoff, 0x5)
 
 	GET(const ConnectionClass*, conn, EDI);
 	GET(const SendQueueType*, entry, ESI);
-	GET(int, now, EBP);
-	GET(int, lastTime, ECX);
+	GET(unsigned int, now, EBP);
+	GET(unsigned int, lastTime, ECX);
 
-	const int retryDelta = static_cast<int>(conn->RetryDelta);
+	const unsigned int retryDelta = conn->RetryDelta;
 	const int sendCount = entry->SendCount;
-	const int elapsed = now - lastTime;
+	const unsigned int elapsed = now - lastTime;
 
-	if (!FastRetransmit::Enabled || !FastRetransmit::Backoff)
+	if (!FastRetransmit::Enabled || !FastRetransmit::Backoff || sendCount <= 1
+		|| retryDelta > INT_MAX || !FindLiveConnection(conn))
 	{
 		if (sendCount > 0 && elapsed > retryDelta)
 			PacketRedundancy::NoteResend(conn);
 		return 0;
 	}
 
-	int prior = sendCount - 1;
-	if (prior < 0) prior = 0;
-	if (prior > FastRetransmit::BackoffCap) prior = FastRetransmit::BackoffCap;
-
-	int base = retryDelta;
-	if (base < FastRetransmit::MinTicks)
-		base = FastRetransmit::MinTicks;
-
-	long long backedOff = static_cast<long long>(base)
-		+ (static_cast<long long>(base) * prior * FastRetransmit::BackoffStepHalves) / 2;
-	if (backedOff > 0x7FFFFFFF)
-		backedOff = 0x7FFFFFFF;
-	int eff = static_cast<int>(backedOff);
-
-	// LastTime starts at zero, so first sends also pass the elapsed-time test.
-	// Only an entry already sent can be evidence of packet loss.
-	if (sendCount > 0 && elapsed > eff)
+	const int prior = std::min(sendCount - 1, FastRetransmit::BackoffCap);
+	const auto base = std::max(retryDelta, static_cast<unsigned int>(FastRetransmit::MinTicks));
+	const auto backedOff = base + static_cast<unsigned long long>(base) * prior / 2;
+	const auto effective = static_cast<unsigned int>(std::min(backedOff, static_cast<unsigned long long>(INT_MAX)));
+	if (elapsed > effective)
 		PacketRedundancy::NoteResend(conn);
 
-	R->EAX(eff);
+	R->EAX(effective);
 	R->EDX(now);
 	return Compare;
 }

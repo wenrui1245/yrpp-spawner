@@ -40,6 +40,8 @@
 
 #include <TheirSync.h>
 
+class EventClass;
+
 class FrameGate
 {
 public:
@@ -54,13 +56,10 @@ public:
 
 	static void Reset();
 
-	// Called in place of the vanilla command-count loop. Returns true if every
-	// peer's commands for the current frame are in hand (vanilla recv>=send OR
-	// the frame-aware relaxation). On false, *gapIndex is the first blocking
-	// peer, for the engine's existing stall bookkeeping.
-	static bool AllCommandsSatisfied(TheirSync* peers, int* gapIndex);
+	// Returns the first blocking peer, or -1 when the current frame can proceed.
+	static int BlockingPeer(const TheirSync* peers, int count);
 
 	// Records the watermark for one received data/framesync packet.
 	// theirEntry = &their[index]; ev = the packet header.
-	static void OnReceive(unsigned int theirEntry, const unsigned char* ev);
+	static void OnReceive(unsigned int theirEntry, const EventClass& event);
 };

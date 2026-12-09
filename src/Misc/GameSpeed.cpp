@@ -17,7 +17,7 @@
 *  along with this program.If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Main.h>
+#include <Replay/ReplaySystem.h>
 #include <Spawner/Spawner.h>
 #include <Utilities/Macro.h>
 #include <HouseClass.h>
@@ -66,7 +66,7 @@ DEFINE_HOOK(0x69BAE2, SessionClass_Resume_PreserveCampaignGameSpeed, 0x5)
 {
 	enum { SkipDefaultSpeedReset = 0x69BAF1 };
 
-	if (Spawner::Enabled && SessionClass::IsCampaign() && Main::GetConfig()->SpeedControl)
+	if (Spawner::Enabled && SessionClass::IsCampaign() && Game::SpeedControl && !ReplaySystem::IsPlaybackRequested())
 		return SkipDefaultSpeedReset;
 
 	return 0;

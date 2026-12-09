@@ -25,7 +25,7 @@
 #include <IPXConnClass.h>
 #include <Utilities/Debug.h>
 
-bool PacketRedundancy::Enabled  = true;
+bool PacketRedundancy::Enabled  = false;
 int  PacketRedundancy::Copies   = 2;
 bool PacketRedundancy::Adaptive = false;
 
@@ -36,7 +36,6 @@ namespace
 
 	const int  GaugeBump = 1000;
 	const int  GaugeCap = 5000;
-	const int  GaugeMsPerUnit = 1;
 
 	int   g_gauge[PacketRedundancy::MaxPeers] = {};
 	DWORD g_lastTick[PacketRedundancy::MaxPeers] = {};
@@ -62,8 +61,7 @@ namespace
 
 		DWORD dt = now - g_lastTick[peer];
 		g_lastTick[peer] = now;
-		int dec = static_cast<int>(dt) / GaugeMsPerUnit;
-		g_gauge[peer] = (dec >= g_gauge[peer]) ? 0 : (g_gauge[peer] - dec);
+		g_gauge[peer] = dt >= static_cast<DWORD>(g_gauge[peer]) ? 0 : g_gauge[peer] - static_cast<int>(dt);
 	}
 
 	void BumpGauge(int peer)
@@ -97,8 +95,7 @@ namespace
 			DWORD slot = 0;
 			memcpy(&slot, conn->Address.NodeAddress, sizeof(slot));
 
-			const int peer = static_cast<int>(slot) - 1;
-			return ValidPeer(peer) ? peer : -1;
+			return slot >= 1 && slot <= PacketRedundancy::MaxPeers ? static_cast<int>(slot) - 1 : -1;
 		}
 
 		return -1;
@@ -121,19 +118,13 @@ int PacketRedundancy::ClampCopies(int copies)
 	return copies == 1 ? 1 : 2;
 }
 
-// Bumps the loss gauge for whichever peer this resend belongs to (or every
-// peer if the connection can't be resolved, so the signal is never dropped).
+// Only resends from a known private connection are evidence of loss for a peer.
 void PacketRedundancy::NoteResend(const ConnectionClass* connection)
 {
-	int peer = PeerIndexForConnection(connection);
-	if (ValidPeer(peer))
-	{
-		BumpGauge(peer);
+	if (!Enabled || !Adaptive || Copies < 2)
 		return;
-	}
 
-	for (int i = 0; i < MaxPeers; ++i)
-		BumpGauge(i);
+	BumpGauge(PeerIndexForConnection(connection));
 }
 
 // Current loss gauge for peer, decayed up to now.
@@ -165,14 +156,10 @@ void PacketRedundancy::NoteExtraSend(int sendResult)
 // Adaptive) actual loss is being observed for this peer.
 int PacketRedundancy::CopiesFor(const char* buf, size_t len, int peer)
 {
-	if (!Enabled || !buf || len <= CodeOffset)
+	if (!Enabled || Copies < 2 || !buf || len < HeaderOffset + sizeof(CommHeaderType) || !ValidPeer(peer))
 		return 1;
 
-	if (Copies < 2)
-		return 1;
-
-	const auto* header = reinterpret_cast<const CommHeaderType*>(buf + HeaderOffset);
-	if (header->Code != ConnectionEnum::PACKET_DATA_ACK)
+	if (static_cast<ConnectionEnum>(buf[CodeOffset]) != ConnectionEnum::PACKET_DATA_ACK)
 		return 1;
 
 	if (Adaptive && LossGauge(peer) <= 0)

@@ -26,7 +26,7 @@
 // This runs that loop - the same 16-bit stepping over the layer, the same mask bytes - and reads the
 // pixels straight from the surface's buffer when the surface is a plain BSurface and the point is
 // inside it, the one case every Get_Pixel - the game's and Phobos' bounds-checked replacement alike -
-// answers with the pixel at Lock(x, y). Any other surface or point goes through Get_Pixel as before.
+// answers with the pixel at Lock(x, y). Other surfaces use the original loop.
 
 #include <Surface.h>
 
@@ -36,6 +36,7 @@ namespace
 {
 	// BSurface's vtable and the entries the shortcut stands in for.
 	constexpr uintptr_t BSurfaceVTable = 0x7E2070;
+	constexpr uintptr_t SurfaceGetPixel = 0x7BAE60;
 	constexpr uintptr_t BSurfaceLock = 0x4115F0;
 	constexpr uintptr_t XSurfaceUnlock = 0x411570;
 	constexpr uintptr_t BSurfaceGetBytesPerPixel = 0x411630;
@@ -44,14 +45,15 @@ namespace
 
 	BYTE* const VoxelPixelBuffer = reinterpret_cast<BYTE*>(0xB2FF78);
 
-	// Whether BSurface's Lock, Unlock and size queries are still the game's, read once: a patched
-	// entry would change what Lock(x, y) points at.
+	// Whether BSurface's pixel, lock and size entries still use their original
+	// addresses. A custom vtable entry can change the result of a mask read.
 	bool PlainBSurface()
 	{
 		static const bool plain = []
 		{
 			auto const pVTable = reinterpret_cast<const uintptr_t*>(BSurfaceVTable);
-			return pVTable[0x5C / 4] == BSurfaceLock && pVTable[0x60 / 4] == XSurfaceUnlock
+			return pVTable[0x28 / 4] == SurfaceGetPixel
+				&& pVTable[0x5C / 4] == BSurfaceLock && pVTable[0x60 / 4] == XSurfaceUnlock
 				&& pVTable[0x70 / 4] == BSurfaceGetBytesPerPixel && pVTable[0x74 / 4] == BSurfaceGetPitch
 				&& pVTable[0x7C / 4] == SurfaceGetWidth;
 		}();
@@ -71,20 +73,24 @@ namespace
 
 		explicit MaskReader(Surface* pSurface) : pSurface { pSurface }
 		{
-			if (*reinterpret_cast<const uintptr_t*>(pSurface) == BSurfaceVTable && PlainBSurface())
+			if (pSurface && *reinterpret_cast<const uintptr_t*>(pSurface) == BSurfaceVTable && PlainBSurface()
+				&& pSurface->Width > 0 && pSurface->Height > 0)
 			{
+				BytesPerPixel = static_cast<XSurface*>(pSurface)->BytesPerPixel;
+				if (BytesPerPixel != 1 && BytesPerPixel != 2)
+					return;
+
 				pBuffer = static_cast<const BYTE*>(static_cast<BSurface*>(pSurface)->Buffer.Buffer);
 				Width = static_cast<unsigned int>(pSurface->Width);
 				Height = static_cast<unsigned int>(pSurface->Height);
-				BytesPerPixel = static_cast<XSurface*>(pSurface)->BytesPerPixel;
 			}
 		}
 
 		unsigned int Get(int x, int y) const
 		{
-			if (pBuffer && static_cast<unsigned int>(x) < Width && static_cast<unsigned int>(y) < Height)
+			if (static_cast<unsigned int>(x) < Width && static_cast<unsigned int>(y) < Height)
 			{
-				auto const pPixel = pBuffer + x * BytesPerPixel + y * (static_cast<int>(Width) * BytesPerPixel);
+				auto const pPixel = pBuffer + (static_cast<size_t>(y) * Width + x) * BytesPerPixel;
 				return BytesPerPixel == 2 ? *reinterpret_cast<const WORD*>(pPixel) : *pPixel;
 			}
 
@@ -104,6 +110,10 @@ DEFINE_HOOK(0x7569BA, VoxelLibraryClass_DrawShadow_MaskedLoop, 0x7)
 		return 0;
 
 	GET(Surface* const, pSurface, ECX);
+	const MaskReader mask { pSurface };
+	if (!mask.pBuffer)
+		return 0;
+
 	GET(unsigned int, x, EBX);
 	GET(unsigned int, y, EAX);
 	GET(unsigned int, index, EDI);
@@ -117,7 +127,6 @@ DEFINE_HOOK(0x7569BA, VoxelLibraryClass_DrawShadow_MaskedLoop, 0x7)
 	const unsigned int rowStepX = R->Stack<unsigned int>(0x68);
 	const unsigned int rowStepY = R->Stack<unsigned int>(0x6A);
 
-	const MaskReader mask { pSurface };
 	for (unsigned int row = 0; row < rows; ++row)
 	{
 		const unsigned int rowX = x, rowY = y, rowIndex = index;

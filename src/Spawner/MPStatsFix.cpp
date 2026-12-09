@@ -48,18 +48,11 @@ DEFINE_HOOK(0x6497DC, WaitForPlayers_CommandStallStat_Fix, 0x7)
 	if (nconn > FrameGate::MaxPeers)
 		nconn = FrameGate::MaxPeers;
 
-	const TheirSync* their = FrameGate::Peers();
+	GET_STACK(const TheirSync*, peers, 0x748);
+	if (!peers)
+		return Continue;
 
-	int culprit = -1;
-	for (int i = 0; i < nconn; ++i)
-	{
-		if (static_cast<unsigned int>(their[i].CommandsReceived) < static_cast<unsigned int>(their[i].CommandsSent))
-		{
-			culprit = i;
-			break;
-		}
-	}
-
+	const int culprit = FrameGate::BlockingPeer(peers, nconn);
 	if (culprit >= 0)
 		++SessionClass::Instance.MPStats[culprit].CommandCoundStalls;
 

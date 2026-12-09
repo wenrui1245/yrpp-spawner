@@ -27,7 +27,8 @@ DEFINE_HOOK(0x578148, MapClass_UpdateShroud_SkipDefeatedPlayer, 0x7)
 {
 	enum { SkipReshroud = 0x5781A9 };
 
-	if (HouseClass::CurrentPlayer->Defeated)
+	const auto* player = HouseClass::CurrentPlayer;
+	if (player && player->Defeated && (Game::ObserverMode || HouseClass::IsCurrentPlayerDefeatedObserver))
 		return SkipReshroud;
 
 	return 0;

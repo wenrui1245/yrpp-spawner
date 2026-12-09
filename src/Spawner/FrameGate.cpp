@@ -29,14 +29,14 @@
 #include <EventClass.h>
 #include <Utilities/Debug.h>
 
+#include <algorithm>
 #include <climits>
 
-bool FrameGate::Enabled = true;
+bool FrameGate::Enabled = false;
 
 namespace
 {
 	int  SafeThrough[FrameGate::MaxPeers];
-	bool Inited = false;
 	const IPXConnClass* PeerConnections[FrameGate::MaxPeers] = {};
 	int PeerIDs[FrameGate::MaxPeers] = {};
 	int peerCount = -1;
@@ -44,7 +44,7 @@ namespace
 
 	int  lastMaxAhead = -1;
 	int  lastFSR = -1;
-	int  guardUntilFrame = 0;
+	long long guardUntilFrame = 0;
 
 	int  lateDataLogged = 0;
 
@@ -54,37 +54,34 @@ namespace
 			SafeThrough[i] = INT_MIN;
 	}
 
-	void InitOnce()
+	int ConnectionCount()
 	{
-		if (Inited)
-			return;
-		ClearWatermarks();
-		Inited = true;
+		return IPXManagerClass::Instance.NumConnections;
 	}
 
-	void CheckTopology()
+	bool CheckTopology()
 	{
 		if (topologyChanged)
-			return;
+			return false;
 
-		int nconn = static_cast<int>(IPXManagerClass::Instance.NumConnections);
-		if (nconn < 0) nconn = 0;
-		if (nconn > FrameGate::MaxPeers) nconn = FrameGate::MaxPeers;
+		const int nconn = ConnectionCount();
+		if (nconn <= 0 || nconn > FrameGate::MaxPeers)
+			return false;
 
 		// Wait for the initial connections. Delete_Connection later compacts
 		// this array; its indices are not stable player identities.
 		if (peerCount < 0)
 		{
-			if (!nconn)
-				return;
-			peerCount = nconn;
 			for (int i = 0; i < nconn; ++i)
 			{
 				const auto* connection = IPXManagerClass::Instance.Connection[i];
+				if (!connection)
+					return false;
 				PeerConnections[i] = connection;
-				PeerIDs[i] = connection ? connection->ID : -1;
+				PeerIDs[i] = connection->ID;
 			}
-			return;
+			peerCount = nconn;
+			return true;
 		}
 
 		topologyChanged = nconn != peerCount;
@@ -101,6 +98,7 @@ namespace
 			ClearWatermarks();
 			Debug::Log("[FrameGate] connections changed; using vanilla command-count gate until reset\n");
 		}
+		return !topologyChanged;
 	}
 
 	void CheckEpoch(int frame, int ma, int fsr)
@@ -110,8 +108,11 @@ namespace
 		if (shrink)
 		{
 			ClearWatermarks();
-			guardUntilFrame = frame + lastMaxAhead + fsr + 4;
-			Debug::Log("[FrameGate] timing shrink at frame %d: MaxAhead %d->%d FSR %d->%d, guard until frame %d\n",
+			// A remote sender can be ahead of our current frame and still have
+			// packets stamped with the previous, larger lead time.
+			const auto oldLead = static_cast<long long>(std::max(lastMaxAhead, ma)) + std::max(lastFSR, fsr);
+			guardUntilFrame = std::max(guardUntilFrame, frame + 2 * oldLead + 4);
+			Debug::Log("[FrameGate] timing shrink at frame %d: MaxAhead %d->%d FSR %d->%d, guard until frame %lld\n",
 				frame, lastMaxAhead, ma, lastFSR, fsr, guardUntilFrame);
 		}
 		lastMaxAhead = ma;
@@ -121,7 +122,6 @@ namespace
 
 void FrameGate::Reset()
 {
-	InitOnce();
 	ClearWatermarks();
 	lastMaxAhead = -1;
 	peerCount = -1;
@@ -133,53 +133,32 @@ void FrameGate::Reset()
 
 // True if peer i either meets vanilla's raw command-count test, or its commands
 // through the current frame are provably all in hand per SafeThrough[i].
-bool FrameGate::AllCommandsSatisfied(TheirSync* peers, int* gapIndex)
+int FrameGate::BlockingPeer(const TheirSync* peers, int count)
 {
-	InitOnce();
-	*gapIndex = -1;
-
-	int nconn = static_cast<int>(IPXManagerClass::Instance.NumConnections);
-	if (nconn < 0) nconn = 0;
-	if (nconn > MaxPeers) nconn = MaxPeers;
-
-	if (!peers)
-		peers = Peers();
-
 	const int frame = Unsorted::CurrentFrame;
-	const int ma    = Game::Network::MaxAhead;
-	const int fsr   = Game::Network::FrameSendRate;
-
-	CheckEpoch(frame, ma, fsr);
-	CheckTopology();
-	const bool relaxOK = Enabled && !topologyChanged && frame >= guardUntilFrame;
-
-	bool allSat = true;
-
-	for (int i = 0; i < nconn; ++i)
+	if (Enabled)
+		CheckEpoch(frame, Game::Network::MaxAhead, Game::Network::FrameSendRate);
+	const bool relax = Enabled && peers == Peers() && CheckTopology() && frame >= guardUntilFrame;
+	for (int i = 0; i < count; ++i)
 	{
 		if (static_cast<unsigned int>(peers[i].CommandsReceived) >= static_cast<unsigned int>(peers[i].CommandsSent))
 			continue;
 
-		if (relaxOK && SafeThrough[i] >= frame)
+		if (relax && SafeThrough[i] >= frame && peers[i].CommandsSent < USHRT_MAX
+			&& peers[i].CommandsReceived < USHRT_MAX)
 			continue;
 
-		allSat = false;
-		if (*gapIndex < 0)
-			*gapIndex = i;
+		return i;
 	}
 
-	return allSat;
+	return -1;
 }
 
 // Updates SafeThrough[peer] from one received FRAMEINFO/FRAMESYNC packet's own
 // Frame + cumulative CommandCount.
-void FrameGate::OnReceive(unsigned int theirEntry, const unsigned char* evBytes)
+void FrameGate::OnReceive(unsigned int theirEntry, const EventClass& event)
 {
-	InitOnce();
-	if (!Enabled || !evBytes)
-		return;
-	CheckTopology();
-	if (topologyChanged)
+	if (!Enabled || (event.Type != EventType::FrameInfo && event.Type != EventType::FrameSync))
 		return;
 
 	// Derive the array base from the YRpp binding rather than repeating its
@@ -193,49 +172,48 @@ void FrameGate::OnReceive(unsigned int theirEntry, const unsigned char* evBytes)
 		return;
 
 	const unsigned idx = offset / sizeof(TheirSync);
-	if (idx >= MaxPeers)
+	if (idx >= MaxPeers || !CheckTopology() || idx >= static_cast<unsigned int>(peerCount))
 		return;
 
-	const EventClass* ev = reinterpret_cast<const EventClass*>(evBytes);
-	if (ev->Type != EventType::FrameInfo && ev->Type != EventType::FrameSync)
+	const int frame = Unsorted::CurrentFrame;
+	CheckEpoch(frame, Game::Network::MaxAhead, Game::Network::FrameSendRate);
+	if (frame < guardUntilFrame || event.Frame == 0 || event.Frame > INT_MAX)
 		return;
 
-	if (Unsorted::CurrentFrame < guardUntilFrame)
-		return;
+	const int packetFrame = static_cast<int>(event.Frame);
+	const int commandCount = event.FrameInfo.CommandCount;
+	const int received = Peers()[idx].CommandsReceived;
 
-	const int F = static_cast<int>(ev->Frame);
-
-	const int C = ev->FrameInfo.CommandCount;
-	const int recv = reinterpret_cast<const TheirSync*>(theirEntry)->CommandsReceived;
-
-
-	if (ev->Type == EventType::FrameInfo && F < Unsorted::CurrentFrame && lateDataLogged < 32)
+	if (event.Type == EventType::FrameInfo && packetFrame < frame && lateDataLogged < 32)
 	{
 		Debug::Log("[FrameGate] late data: peer=%u stamp=%d current=%d cum=%d recv=%d safeThrough=%d\n",
-			idx, F, Unsorted::CurrentFrame, C, recv, SafeThrough[idx]);
+			idx, packetFrame, frame, commandCount, received, SafeThrough[idx]);
 		++lateDataLogged;
 	}
 
-	if (C <= recv && (F - 1) > SafeThrough[idx])
-		SafeThrough[idx] = F - 1;
+	// The packet count is 16-bit. After it wraps, a small value can no longer
+	// prove that the preceding commands arrived.
+	if (received >= USHRT_MAX || Peers()[idx].CommandsSent >= USHRT_MAX)
+		SafeThrough[idx] = INT_MIN;
+	else if (commandCount <= received && packetFrame - 1 > SafeThrough[idx])
+		SafeThrough[idx] = packetFrame - 1;
 }
 
-// Replaces vanilla's command-count loop in Wait_For_Players (the raw
-// recv>=sent test) with FrameGate::AllCommandsSatisfied.
+// Replaces vanilla's command-count loop in Wait_For_Players.
 DEFINE_HOOK(0x6495D5, WaitForPlayers_FrameAwareGate, 0x7)
 {
 	enum { Satisfied = 0x6495F9, Gapped = 0x649610 };
 
-	const GameMode gm = SessionClass::Instance.GameMode;
-	if (gm != GameMode::LAN && gm != GameMode::Internet)
-		return 0;
-	if (!FrameGate::Enabled)
+	if (!FrameGate::Enabled || !SessionClass::IsMultiplayer())
 		return 0;
 
-	GET_STACK(TheirSync*, peers, 0x748);
+	GET_STACK(const TheirSync*, peers, 0x748);
+	const int count = ConnectionCount();
+	if (peers != FrameGate::Peers() || count <= 0 || count > FrameGate::MaxPeers)
+		return 0;
 
-	int gap = -1;
-	if (FrameGate::AllCommandsSatisfied(peers, &gap))
+	const int gap = FrameGate::BlockingPeer(peers, count);
+	if (gap < 0)
 		return Satisfied;
 
 	R->ESI(gap);
@@ -247,8 +225,10 @@ DEFINE_HOOK(0x6495D5, WaitForPlayers_FrameAwareGate, 0x7)
 DEFINE_HOOK(0x64A3F9, ProcessReceivePacket_FrameGateRecord, 0x9)
 {
 	GET(unsigned int, theirEntry, EBP);
-	GET(const unsigned char*, evBytes, EDI);
-
-	FrameGate::OnReceive(theirEntry, evBytes);
+	GET(const EventClass*, event, EDI);
+	GET_STACK(int, packetLength, 0xA0);
+	constexpr int headerLength = offsetof(EventClass, FrameInfo) + sizeof(EventClass::FrameInfo);
+	if (packetLength >= headerLength)
+		FrameGate::OnReceive(theirEntry, *event);
 	return 0;
 }
